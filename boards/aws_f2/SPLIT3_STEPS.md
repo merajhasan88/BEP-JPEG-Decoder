@@ -237,11 +237,13 @@ optimisation -0.172 ns (TNS -99.7 ns): below G4's -0.15, stopped before routing.
   of 9f62b88).
 - The like-for-like reference: the old design (f4539443's RTL, tag s3-probe-old-rtl-mark) under the same push gave
   -0.392 ns = +0.058 ns of headroom, its worst class the HBM's ready into the W stage's enables. The fix's gain in the
-  probe is therefore at least +0.24 ns (the new figure is a floor). Carried over to AWS, the old design's -0.172 ns
-  after physical optimisation would become about +0.07 ns; images 1 and 2, which met timing, stood at +0.346 and
-  +0.374 ns there and lost 0.331 and 0.319 ns in routing (+0.015, +0.055 ns routed). So the probe alone does not
-  predict a routed pass; AWS's own figures for the repaired pin paths give +0.48-0.62 ns, but they cover those classes
-  only, and the 250 MHz side (the Huffman decoder's path, +0.072 ns after placement in attempt 1 under the spread
+  probe is about +0.24 ns (one placement each, both best efforts below zero). Carried over to AWS it would bring the old
+  design's -0.172 ns after physical optimisation to about +0.07 ns - if the 450 MHz clock was the one at -0.172 (after
+  placement the two clocks stood at -0.259 and -0.217 ns; which remained is not known). Images 1 and 2, which met
+  timing, stood at +0.346 and +0.374 ns there and routed +0.015 and +0.055 ns (image 1's router passed -0.147 ns on the
+  way); no build lower was tried. So the probe alone does not predict a routed pass; a hand re-timing of the one
+  reported path with AWS's numbers (RVALID's 0.590 ns; the data and ready pins' delays are in neither report) gives the
+  repaired pin paths about +0.48-0.62 ns, for those classes only, and the 250 MHz side (the Huffman decoder's path, +0.072 ns after placement in attempt 1 under the spread
   directive; image 1 routed +0.015 ns with it under ExtraTimingOpt) is placed by no local check.
 - AWS's build already runs phys_opt and route with AggressiveExplore (its defaults) and no optimisation after routing.
 - The checks of the candidate, 74440bd (= 6cab12ee's design, the tree of 9f62b88, + the class report's fall-through),
@@ -260,7 +262,10 @@ optimisation -0.172 ns (TNS -99.7 ns): below G4's -0.15, stopped before routing.
 - The write gate offers no write data until the port has taken its address. AXI lets a slave wait for WVALID before
   asserting AWREADY, so a port that did would deadlock with this bridge; neither PG276 (not available here) nor AMD's
   model (transaction-level) settles it, and Intel documents the opposite hazard for its HBM controllers (write data
-  before the address). A compliant form: offer the data once its address has been offered (not taken). Not done.
+  before the address). AWS's traffic generator (cl_mem_perf's cl_axi_ctl.sv) waits for its slave's AWREADY, but that
+  slave is the first of three register slices, so at the HBM's port its data can come while the address is offered and
+  not yet taken: the only traffic known to run on a card. A compliant form for us: offer the data once its address has
+  been offered (not taken).
 - The batch lanes at 256 bits at 250 MHz are placed by no local check (image 1's core takes 512-bit lanes); the next
   250 MHz path after the hash, the Huffman decoder's, stood at +0.072 ns after placement in attempt 1 under the spread
   directive, and image 1 routed +0.015 ns with it under ExtraTimingOpt.
