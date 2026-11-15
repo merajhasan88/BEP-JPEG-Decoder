@@ -98,7 +98,7 @@ rules below cite AMD's model code and AWS's own designs instead.
 4. **New PCI IDs 0xF0A3/0x1D53** (or keep one of the earlier pairs).
 5. **Proposal A's sources to the private AWS instance, the private S3 bucket and a private AFI** again (as for split 2).
 
-## Progress (2026-11-15, all free; commits on proposals-AB; the commit to build: f4539443)
+## Progress (2026-11-15, all free; commits on proposals-AB; built on AWS as f4539443, stopped by G4: see below)
 
 - Step 0: development merged into proposals-AB (1f4804f).
 - Step 1: block sizes on the KU5P (synthesis): one batch lane at 256 bits 8,564 LUTs / 9,207 FFs / 4.5 BRAM / 33 DSP;
@@ -198,6 +198,75 @@ rules below cite AMD's model code and AWS's own designs instead.
   behaviour terminate; `start` checks the schedule and sets it if the user data did not): at most about $2.83, whatever
   happens on the laptop. The gates' checks are the local check's own (`build/scripts/f2h_checks.tcl`), proven on broken
   designs by the neg and negclk stages.
+
+## The first paid attempt (2026-11-15, proposals-AB f4539443): stopped by G4, no AFI, about $0.89
+
+One r6i.2xlarge, 20:03-21:43 PKT (1 h 40 min). G0 and G1 (AWS's XSIM test, 4.5 min, COMMIT 0xf4539443, our model's
+banner) passed; synthesis and the link took 17 minutes; G2 passed on the linked design with the real IP (the floorplan's
+23 entries, AWS's DONT_TOUCH path, the monitor's 184 bits straight, 39 HBM hard-block cells); G3 +0.619 ns after logic
+optimisation; AWS's "INFO: HBM found, setting DONT_TOUCH to 0" in the log. After placement -0.259 ns, after physical
+optimisation -0.172 ns (TNS -99.7 ns): below G4's -0.15, stopped before routing. Two classes failed after placement:
+- 450 MHz: the HBM hard block's AXI outputs (RVALID 0.590 ns after its clock, -0.213 ns of skew to the fabric) through
+  one LUT into the enables of a lane bridge's 270-bit R stage, which the placer put 64 rows from its port (first net
+  0.688 ns). The local probe had modelled the IP's ports as flip-flops (0.08 ns), with no distance to the bridges.
+- 250 MHz: mem_lane's hash, mix() in one clock (16 logic levels, 13 CARRY8): -0.217 ns in ENG_HI's lane 4, -0.192 in
+  ENG_LO's lane 1, their ends spread 45 rows apart by AWS's default placement directive (SSI_SpreadLogic_high), which
+  this build ran by an omission (images 1 and 2 met timing with ExtraTimingOpt).
+
+## The fix (2026-11-15/16, all free)
+
+- mem_lane.sv: the hash one 64-bit addition per stage (as jpeg_split_lane.sv; 9 levels, +2.95 ns estimated at 4 ns).
+- The bridges' HBM side: four two-entry stages per channel (f2h_pp_chain): an entry is written into the free slot every
+  clock (enables from the stage's own count and pointer), the output is the entry under the read pointer, so the HBM's
+  handshake pins reach only a pointer, the count and its flags, and its data pins go straight into the entries; the
+  write gate decided from registers (a burst's first beat offered only with a credit: an address the port accepted,
+  counted a clock late). The gate removed, the HBM model catches write data before its address.
+- build_on_aws.sh: ExtraTimingOpt; after a timing stop, logs/classes.txt (every failing endpoint by class; run once
+  locally on a failing checkpoint).
+- The local probe of the HBM block: the hard block's real timing on the stub's port registers (outputs 1.502 ns, inputs
+  1.922 ns), the stub's ports held at the edge and the bridges' FIFOs 60-150 rows above them, every 450 MHz endpoint
+  under the gate listed by class. Acceptance: on f4539443's RTL it fails (-0.085 ns, the classes AWS failed on; about
+  0.1 ns more lenient than AWS after physical optimisation, about 0.4 ns on the R side). Its pin-side numbers count the
+  skew twice (the calibration and the stub's own), so they are pessimistic there; AWS's own figures give the new pin
+  paths +0.48 ns (one LUT) to +0.62 ns (none) even 64 rows from the port.
+- The probe's runs on the way: three single stages (c23a86a2) -0.024 ns; the two-entry stages (6b172fa4) +0.023 ns
+  (levelled: the placer stops once paths meet); the port-side stages held by their ports (placenear) -0.035 ns: no
+  region; with the gate's +0.45 ns as uncertainty (placemark) -0.148 ns = +0.30 ns of headroom. Four stages (6ad6e79)
+  gave +0.168 ns (more cells by the ports; the worst class a pin straight into a register) and were reverted: three
+  stages are kept as a choice, AWS's own count and fewer cells by the ports, not as a measurement (6cab12ee, the tree
+  of 9f62b88).
+- The like-for-like reference: the old design (f4539443's RTL, tag s3-probe-old-rtl-mark) under the same push gave
+  -0.392 ns = +0.058 ns of headroom, its worst class the HBM's ready into the W stage's enables. The fix's gain in the
+  probe is therefore at least +0.24 ns (the new figure is a floor). Carried over to AWS, the old design's -0.172 ns
+  after physical optimisation would become about +0.07 ns; images 1 and 2, which met timing, stood at +0.346 and
+  +0.374 ns there and lost 0.331 and 0.319 ns in routing (+0.015, +0.055 ns routed). So the probe alone does not
+  predict a routed pass; AWS's own figures for the repaired pin paths give +0.48-0.62 ns, but they cover those classes
+  only, and the 250 MHz side (the Huffman decoder's path, +0.072 ns after placement in attempt 1 under the spread
+  directive; image 1 routed +0.015 ns with it under ExtraTimingOpt) is placed by no local check.
+- AWS's build already runs phys_opt and route with AggressiveExplore (its defaults) and no optimisation after routing.
+- The checks of the candidate, 74440bd (= 6cab12ee's design, the tree of 9f62b88, + the class report's fall-through),
+  each from a clean checkout of 6cab12ee: AWS's XSIM test in 4-state xsim passed (224 reads, no X); the unit tests
+  20/20, the lanes 2,460/2,460, the CL 9/9 runs (the HBM model 0 errors in every one, also with the HBM ready 50-60 %),
+  the photos 4/4; local Vivado: elab; synth (every clock pair bounded as at f4539443: 18,537 of ours, AWS's 8 false;
+  the floorplan's 23 entries, the DONT_TOUCH path, the monitor's 184 bits; clk_hbm_axi +1.080 ns after synthesis, up
+  from +0.857; the groups SLR0 105,594 LUTs / 172,054 flip-flops, SLR1 61,400 / 95,377, SLR2 95,243 / 108,102); scoped
+  equal to synth; negclk the four pairs; neg both variants caught. The bridge FIFOs' word count rose from 12,139 to
+  16,618 cells: the extra 4,479 are LUTs (the stages' output multiplexers Vivado named after the FIFO memory they feed),
+  which a max-delay bound cannot start at (Vivado's "Constraints 18-402 ... is not a valid startpoint"); the FIFOs' own
+  LUT RAM cells are the same in both, and so is every bounded path count.
+
+## Open before the second attempt (2026-11-16)
+
+- The write gate offers no write data until the port has taken its address. AXI lets a slave wait for WVALID before
+  asserting AWREADY, so a port that did would deadlock with this bridge; neither PG276 (not available here) nor AMD's
+  model (transaction-level) settles it, and Intel documents the opposite hazard for its HBM controllers (write data
+  before the address). A compliant form: offer the data once its address has been offered (not taken). Not done.
+- The batch lanes at 256 bits at 250 MHz are placed by no local check (image 1's core takes 512-bit lanes); the next
+  250 MHz path after the hash, the Huffman decoder's, stood at +0.072 ns after placement in attempt 1 under the spread
+  directive, and image 1 routed +0.015 ns with it under ExtraTimingOpt.
+- The second attempt: $2.11 of the $3 left (one attempt; the instance's power-off at 235 minutes, about $2.08); G4
+  offered at 0.0 ns (below it neither build that met timing gives a precedent) or about +0.25 ns (just under where
+  they stood after physical optimisation; saves the route's cost of a doomed build, gives up an unknown chance).
 
 ## Free steps, in order (each must pass before the next)
 
