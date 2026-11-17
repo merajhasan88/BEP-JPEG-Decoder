@@ -273,6 +273,43 @@ optimisation -0.172 ns (TNS -99.7 ns): below G4's -0.15, stopped before routing.
   offered at 0.0 ns (below it neither build that met timing gives a precedent) or about +0.25 ns (just under where
   they stood after physical optimisation; saves the route's cost of a doomed build, gives up an unknown chance).
 
+## The second paid attempt (2026-11-17, proposals-AB 3aa565b): stopped by G1, about $0.17
+
+Before it, the write ordering (proposals-AB 79f485e, 55acab4, dcdace4): our port model learned a mode in which the port
+takes a write address only once it sees write data (`+hbm_aww`, as AXI allows a slave); the bridge until 74440bd hung
+with it (0 writes), dcdace4 (the data follows once its address is offered, not taken) passes every suite with it
+(units 25/25, lanes 3,075/3,075, the whole CL 10/10 with 7,966 host and 22,463 lane write bursts), and with the gate
+removed the model's order check fires in 2 of 4 seeds per mode. The class report after a timing stop takes the gate
+as its threshold (a3e55f6, 3aa565b). The local placement estimate then gave +0.10 ns of headroom (+0.30 the night
+before, +0.20 since): it does not tell the old design from the new, so the "about +0.24 ns gain" above is withdrawn.
+
+Launched 16:40 PKT with the 235-minute cap and G4 at +0.25 ns. AWS's XSIM test (G1) passed the batch lanes, then
+Proposal A's split never signalled DONE in 560 us; the build stopped before synthesis as designed, the logs were
+fetched, the instance terminated after 18.8 minutes (about $0.17; split 3 so far about $1.06).
+
+Cause, reproduced with the local stand-in of AWS's testbench: AWS's shell model holds rst_main_n low 5,000 ns at
+power-up (the stand-in held 64 clocks, 0.26 us). AWS's HBM MMCM has no reset and locks during it, so the HBM side
+(o_rst_450m_n) leaves reset 0.1 us after rst_main_n, while the MMCM of A's controller clock, reset by rst_main_n, only
+starts locking. The controller-clock side of A's bridge FIFOs had never been clocked; the HBM side read its pointers
+as X, and the first two-entry stage of the AR channel kept X in its count for good (the register slice it replaced
+reloaded every clock, so attempt 1 passed). With 0.26 or 1.5 us both MMCMs lock (about 3 us) before the HBM side leaves
+reset, which hid it. On the card flip-flops configure to 0, but G1 must pass.
+
+Fix (proposals-AB 8c70167): A's bridge alone gets its own HBM-side reset, released once A's MMCM is locked (a defined
+0 while its clock stops; LOCKED is already a false path) and 256 HBM clocks more; the other 16 bridges and the stage
+are unchanged. The stand-in now powers up as AWS's model does (5,000 + 1,000 ns) and also runs 1.5 us and 64 clocks;
+its script checks the test's verdict (until now only the simulator's exit code counted). Fail fast: the port model
+counts an X on a handshake input after its reset as an error (with the fix reverted: port 16 at its 5th clock), prints
+each active port's state at the end, and the test prints A's registers when DONE does not come; G1 fails on any model
+error (cf0bde6). From a clean checkout of cf0bde6: the stand-in at all three resets, units 25/25, lanes 3,075/3,075,
+the whole CL 10/10 and photos 4/4 with 0 model errors, every clock pair as before (no path without an exception),
+placement estimate +0.195 ns with A's new reset in none of the 458 classes under +0.45 ns. Audit of the rest of the
+stand-in against AWS's model: the same address/data order, writes wait for their response in both, timelines within
+about 1 us; AWS's macros reach none of our sources; its 100 ns HBM APB reset reaches nothing of ours.
+
+A third attempt needs the owner's yes: $1.94 of the $3 is left (219 minutes), or the 235-minute cap with up to 30
+minutes more as the owner allowed for the second (up to about $2.35).
+
 ## Free steps, in order (each must pass before the next)
 
 0. Merge development into `proposals-AB` (`SPLIT2_STEPS.md` and the README's F2 sections conflict as added on both
@@ -334,6 +371,9 @@ optimisation -0.172 ns (TNS -99.7 ns): below G4's -0.15, stopped before routing.
 The real HBM: AWS's XSIM does not run it, and AMD's model needs more memory than this laptop has free (below). Our
 model follows AMD's model code and AWS's proven traffic; the first contact with the real HBM is the run on the card (a
 host program and the F-instance quota of 24 vCPUs first, each after the owner's go-ahead).
+
+A port that takes write beats before their address: AXI allows the data first, the bridge never offers it (its write
+gate), and nothing in the bridge ties the two acceptances together, so no model mode tests it.
 
 ## The real HBM model (2026-11-15)
 
