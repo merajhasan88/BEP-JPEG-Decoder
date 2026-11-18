@@ -310,6 +310,24 @@ about 1 us; AWS's macros reach none of our sources; its 100 ns HBM APB reset rea
 A third attempt needs the owner's yes: $1.94 of the $3 is left (219 minutes), or the 235-minute cap with up to 30
 minutes more as the owner allowed for the second (up to about $2.35).
 
+2026-11-18, before the third attempt (the owner: "Lets get this on aws today"; cap 235 minutes + up to 30): armed for
+10:40 and cancelled at 10:24, nothing launched. Attempt 1's passing AWS log holds one HBM-model error line ("port 15:
+WLAST 0 on beat 0 of x") after the test's last check, during AWS's power_down (rst_main_n low 50 ns before $finish), so
+cf0bde6's rule (G1 fails on any model error line) would have failed a good build. proposals-AB 8a17d8b: the test prints
+END OF CHECKS before its final stop_now, and verif/scripts/g1_verdict.sh (G1 and the local rehearsal run the same
+script) passes only with TEST PASSED, the marker and no model error above it; on the real logs attempt 1 (marker
+inserted) passes, the same with the line moved above the marker fails, attempt 2 fails; the build script's own G1 block
+run locally: a passing log reaches "G1 passed", a log with an error above the marker stops the build. The stand-in's
+power_down is now AWS's; it reproduces the port 15 line after the marker and passes G1 at all three resets.
+
+Open (not changed): at a CL reset a bridge's lane side is reset about 0.1 us before its HBM side (the wrapper's reset
+path), and in between the HBM side reads its FIFOs' reset pointers as new entries and replays them: in the tests the host
+had made 8 write bursts, so the replay reached a never-written slot of the 16 (X); on the card, after more than 16, a
+reset would replay up to 16 stale but defined write bursts into the HBM. Only at a CL reset (AFI load, FLR), after which
+the host reloads; to be fixed by resetting a bridge's HBM side no later than its lane side. Also: AWS's power_down resets
+our HBM model too, so its end-of-run lines (which the test's DONE-timeout path relies on as well) are cleared; the X
+check and the test's register dump print before it.
+
 ## Free steps, in order (each must pass before the next)
 
 0. Merge development into `proposals-AB` (`SPLIT2_STEPS.md` and the README's F2 sections conflict as added on both
