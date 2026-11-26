@@ -328,6 +328,41 @@ the host reloads; to be fixed by resetting a bridge's HBM side no later than its
 our HBM model too, so its end-of-run lines (which the test's DONE-timeout path relies on as well) are cleared; the X
 check and the test's register dump print before it.
 
+## The third paid attempt (2026-11-18, proposals-AB 8a17d8b) and why the timing attempts fail (analysis 2026-11-26)
+
+Attempt 3: G1 passed (both of Proposal A's splits), G2 and the gate after logic optimisation passed (+0.619 ns), WNS
+after placement -0.344 ns (attempt 1: -0.259), after physical optimisation -0.148 ns (attempt 1: -0.172): G4 stopped it
+before routing, no AFI, 124.8 minutes, about $1.10. The three attempts together about $2.16.
+
+The yardstick (both images that met timing): image 1 +0.346 ns after placement, +0.346 after physical optimisation,
++0.015 routed; split 2 +0.362, +0.374, +0.055. Routing took 0.32-0.33 ns both times, so a design needs about +0.35 ns
+after physical optimisation; the 0.25 ns gate is if anything lenient. Split 3 is about 0.5 ns short of that; the
+attempts' changes (two-entry stages, the hash pipelined, ExtraTimingOpt) moved it 0.02 ns.
+
+What the real placements show (post-placement reports of attempts 1 and 3, 10 detailed paths per clock):
+- 450 MHz, write data into the HBM (worst, about 3,500 endpoints): the read pointer of the port-side two-entry stage
+  (fan-out 291: it selects the output mux of every data, strobe and last bit) 0.58-0.86 ns of wire to the mux LUT, then
+  0.82-1.21 ns to the WDATA pin (one LUT; 92-94 % routing), clock skew -0.12 to -0.28 ns, the pin's setup about
+  0.43 ns: 1.448 ns of budget for zero slack. AWS's own 32-port example (cl_mem_perf) puts Xilinx's AXI register slice
+  there with C_REG_CONFIG = 1 on every channel (fully registered: the pins driven by flip-flops), not a mux.
+- 450 MHz, read data from the HBM: the pin's clock-to-out 0.66 ns, then 1.47-1.49 ns of wire to entry registers about
+  100 rows above the pins (attempt 1: the same, rows ~110), skew -0.39 ns. Nothing forces them there: SLR0 holds the
+  17 bridges and batch engine lo (8 lanes), and its post-placement congestion is level 5 northward (32x32 long), the
+  ports' ~10,000 signals climbing from the pins.
+- 450 MHz, the new reset of A's bridge (mrst_a, one flip-flop): about -0.25 ns through its fan-out.
+- 250 MHz: hbm_ready from the HBM block (SLR0) straight into ST_PIPE2, pinned whole in SLR2: two die crossings in one
+  clock, 3.97 ns of wire (-0.316 ns). Proposal A's lanes, pinned into SLR2 with sh_ddr: -0.28 ns (5-8 levels, fan-outs
+  68-106); in split 2, where A was in no child pblock, they were at least +0.36 ns.
+- Not known: which clock held the -0.148 ns after physical optimisation (the build stops before the checkpoint).
+
+The period is not fixed: the HBM IP is configured for a 450 MHz AXI clock, but AWS's F2 clock recipes give the HBM's AXI
+clock (clk_hbm_axi from AWS_CLK_GEN) at H0 250, H1 125, H2 450 (the default), H3 300 or H4 400 MHz, and AWS's 32-port
+example takes it from AWS_CLK_GEN through its own wrapper (cl_mem_hbm_wrapper: the same cl_hbm IP, the clock an input),
+not from the fixed 450 MHz MMCM of cl_dram_hbm_dma's wrapper that split 3 uses. Predicted on attempt 3's measured
+worst paths (same placement, period changed only): 250 MHz +1.43 ns (write and read), 300 MHz +0.77 ns, 400 MHz
+-0.07 ns. The cost: 8 GB/s per port at 250 MHz (9.6 at 300) instead of 14.4; a lane needs at most about 4 GB/s, A's
+reader at most 4 GB/s (125 MHz), the host's loads would be capped at 8 GB/s.
+
 ## Free steps, in order (each must pass before the next)
 
 0. Merge development into `proposals-AB` (`SPLIT2_STEPS.md` and the README's F2 sections conflict as added on both
