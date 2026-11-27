@@ -363,6 +363,35 @@ worst paths (same placement, period changed only): 250 MHz +1.43 ns (write and r
 -0.07 ns. The cost: 8 GB/s per port at 250 MHz (9.6 at 300) instead of 14.4; a lane needs at most about 4 GB/s, A's
 reader at most 4 GB/s (125 MHz), the host's loads would be capped at 8 GB/s.
 
+## The image-3 candidate (2026-11-27/28): an external review's patches, our fixes, every free check
+
+An external review of the 11-27 hand-over recommended the owner's step 1 (the HBM's AXI ports at 250 MHz) and supplied
+patches. On proposals-AB: 0812f89 = the review's patch 01 unchanged (a project MMCM under the name AWS's unmodified
+wrapper instantiates, cl_hbm_mmcm in f2h_clock250.sv: 100 MHz x10 / 4 = 250 MHz; the bridges' HBM side reset from the
+raw shell reset, port_stop; the two-die status hop fixed; Proposal A unpinned from SLR2 - a step-3 item; G1 now measures
+the 17 port clocks and the shell's power-down, G4 >= +0.25 ns, routed setup and hold >= 0, release_record.py binding
+commit, checks and package); its patch 02 on the private tools (an offline verify, the G4 floor in the launcher).
+Our commits after it: 52d8467 (a comment beginning "Verilator ..." stopped the Verilator build), 3a0258a (G4 waits for
+the post-physical-optimisation timing report, up to 180 s: the review's 15 s was shorter than the checkpoint's 34-52 s
+write), beb8e78 (one reset copy per bridge after port_stop: the single flip-flop drove 3,604 loads and could not be
+replicated), c5eca15 (the HBM clock buffer's enable as a false path, as AMD's clock wizard and AWS treat the stock MMCM's
+- overriding the review, which timed it: it was the HBM domain's worst path, mostly skew; CE_TYPE HARDSYNC is not valid
+on UltraScale+, Vivado rejects it), 3c0b717 (the class report also counts failing endpoints by block).
+
+Checked, all free, from clean checkouts of c5eca15 (3c0b717 differs only in the class report, tried on a local link):
+the kit's 36 offline checks; AWS's XSIM test in the local stand-in at the three power-ups (17 port clocks at 250 MHz,
+four golden hashes, no model error through the power-down; at the HBM clock's first edge every reset copy asserted); a
+negative control (the port reset from the wrapper's delayed reset only) fails G1; the whole CL in Verilator 10/10 and
+the photos 4/4, 0 model errors; the Vivado stages (every crossing as before, the 17-pin clock check, all exceptions
+matching objects); the local placement (informative): the HBM domain's worst +0.500 ns, none under +0.45 ns. Not
+proven: the HBM model's replay detector (a second control showed the 250 MHz power-down produces no replay either way);
+the decoder lanes at 250 MHz (no local check places them; attempt 3 had A's at -0.28 and engine lo at -0.09 ns after
+placement) - the owner's step 2 (lanes at 200 MHz) is the fallback. For the reviewer: the Verilator comment, the 15 s
+wait, the single reset, the enable override and the unproven replay detector.
+
+Budget: $0.84 left plus $1.00 approved by the owner (11-27) = about $1.84, one attempt with a 205-minute cap and no
+extension; a launch needs the owner's go.
+
 ## Free steps, in order (each must pass before the next)
 
 0. Merge development into `proposals-AB` (`SPLIT2_STEPS.md` and the README's F2 sections conflict as added on both
