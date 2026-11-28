@@ -477,7 +477,8 @@ bounded. Packaged by AWS's `aws_build_dcp_from_cl.py --package-only` (recipes A1
 records); the fetched tarball's checkpoint matches the manifest's hash. The package lacks the `debug_probes.ltx` that
 image 1's had (the hand route did not write it). Exception record: `split3_release_exception.json` (local results
 folder, not the normal `split3_release.json`; release_record.py's policy is unchanged). **AFI afi-0ed82b3f7e652ffe4 /
-agfi-034f5ba9be79ead90**, created 2026-11-28 21:08 (local); untested on a card.
+agfi-034f5ba9be79ead90**, created 2026-11-28 21:08 (local), **available 21:44** (AWS accepted it without the
+probes file); untested on a card. All three F2 images now have available AFIs.
 
 ## Free steps, in order (each must pass before the next)
 
