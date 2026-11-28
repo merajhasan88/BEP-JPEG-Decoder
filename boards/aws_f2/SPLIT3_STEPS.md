@@ -406,20 +406,20 @@ proven on that real checkpoint (GATES_LINK_PASSED; the crossing table: no crossi
 after logic optimisation +0.711 ns; after placement and after physical optimisation **WNS +0.054 ns** (attempt 3:
 -0.344 / -0.148), so G4 (+0.25) stopped the build before routing. The 250 MHz HBM clock worked: about +0.4 ns. Two lessons:
 
-* the only path below +0.25 was in : AWS's wrapper reset register  ->
+* the only path below +0.25 was in `async_default`: AWS's wrapper reset register `SLR0_AXI_RST_N/pipe_reg[3][0]` ->
   the reset of HBM port 31 (recovery, 0 logic levels, 97 % route); every clock's data paths were at +0.337 ns or more
   (lanes; HBM AXI +0.565, controller +0.986) - like images 1/2 (+0.346/+0.374, routed +0.015/+0.055);
 * physical optimisation does not work on met timing (WNS unchanged at +0.054: only hold fixed), so a gate above 0
   after physical optimisation is in effect a placement gate. The +0.25 rule needs the owner's review before the next build.
 
 The owner approved "route; AFI if it meets". Hand route on the build's post_phys_opt.dcp with AWS's own command
-(, build_level_1_cl.tcl's default): **routed setup +0.012 ns,
+(`route_design -directive AggressiveExplore -tns_cleanup`, build_level_1_cl.tcl's default): **routed setup +0.012 ns,
 hold +0.010 ns**, 0 unrouted nets, "The design met the timing requirement" (30 min); the route check
 (check_gates.tcl route, its first run on a routed design) GATES_ROUTE_PASSED with the HBM clock line and every crossing
-bounded. Packaged by AWS's  (recipes A1 B2 C0 H2, the defaults the normal build
-records); the fetched tarball's checkpoint matches the manifest's hash. The package lacks the  that
-image 1's had (the hand route did not write it). Exception record:  (local results
-folder, not the normal ; release_record.py's policy is unchanged). **AFI afi-0ed82b3f7e652ffe4 /
+bounded. Packaged by AWS's `aws_build_dcp_from_cl.py --package-only` (recipes A1 B2 C0 H2, the defaults the normal build
+records); the fetched tarball's checkpoint matches the manifest's hash. The package lacks the `debug_probes.ltx` that
+image 1's had (the hand route did not write it). Exception record: `split3_release_exception.json` (local results
+folder, not the normal `split3_release.json`; release_record.py's policy is unchanged). **AFI afi-0ed82b3f7e652ffe4 /
 agfi-034f5ba9be79ead90**, created 2026-11-28 21:08 (local); untested on a card.
 
 ## Free steps, in order (each must pass before the next)
