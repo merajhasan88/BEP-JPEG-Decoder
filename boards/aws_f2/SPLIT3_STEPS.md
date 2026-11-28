@@ -6,6 +6,63 @@ one HBM port per lane. Asked for on 2026-11-15 ("plan first to reduce money wast
 nothing is built or launched until the owner has decided the points under "Decisions". Like image 2, the design lives on
 the local branch `proposals-AB` (it contains Proposal A); this file and the results go on the development branch.
 
+## Rules from the paid runs (images 1 and 2, split 3 attempts 1-5)
+
+Each rule names the run that taught it and what it cost; every later F2 build follows all of them.
+
+**Before paying: the simulation**
+1. Do what the vendor's testbench needs, not only what the hardware does. AWS's shell model never starts the DDR4:
+   the test must start it over the stats bus (`poke_stat` 0x0C 0/1/0). Size every wait in a paid simulation so a
+   failure ends in minutes. (Image 1, 2026-11-03: an 85-minute hang, about $0.90.)
+2. The local stand-in powers up exactly as AWS's sh_bfm does: rst_main_n low 5,000 ns, then 1,000 ns, and its power-down
+   too. Also run it at 1.5 us and 64 clocks. Judge the test's own verdict, not the simulator's exit code, and count an X
+   on a handshake as an error. (Attempt 2, 11-17: A's bridge read X during AWS's longer reset, about $0.17.)
+3. A new or stricter rule for a gate runs first on the real logs of earlier runs. (11-18: cf0bde6's G1 rule would have
+   failed attempt 1's good log; caught by cancelling the launch, $0.)
+
+**Before paying: the build options and the timing evidence**
+4. Copy every build option from the builds that met timing; nothing is left to AWS's defaults by omission.
+   (Attempt 1, 11-15: AWS's default placement directive instead of ExtraTimingOpt, one cause of -0.172 ns, about $0.89.)
+5. The local KU5P check is informative only (about 1 ns optimistic for the F2: image 1's first build failed at
+   placement, -0.88 ns). A local model of a vendor hard block uses its real pin timing and distances, not flip-flops
+   (attempt 1). The yardstick is the AWS builds that met timing: routing cost 0.32-0.33 ns in images 1 and 2.
+
+**The gates**
+6. A check written against our model of a vendor IP runs on a real vendor checkpoint before it may stop a paid build.
+   (Attempt 4, 11-28: G2 read the HBM IP's boundary clock pins; AWS's real IP feeds all 32 ports from AXI_00_ACLK and
+   ties the others to 0; stopped after 27 minutes, about $0.44.) During a paid build, try each later gate on the
+   instance's first real checkpoint as soon as it exists (attempt 5: the clock check and crossing table on post_place.dcp),
+   and dry-run release_record.py and the G4 parser on real logs before launching.
+7. A timing gate's stop names the path group that holds the worst slack ("G4 worst of ..."). Physical optimisation does
+   not improve timing that is already met, so a gate above 0 after it judges the placement. (Attempt 5: +0.054 ns, all in
+   async_default, AWS's wrapper reset to an HBM port; every data path at +0.337 ns or better.) The +0.25 ns rule awaits
+   the owner's review before the next build.
+8. A stop leaves the whole evidence: every failing endpoint by class and by block, waited for after the
+   post-physical-optimisation report (34-52 s to write; 15 s was too short), and the checkpoint fetched
+   (`fetch-checkpoint`) before terminating. (Attempts 1 and 3: ten paths per clock were not enough.)
+
+**A hand route (owner-approved exceptions only)**
+9. Copy AWS's whole post-route sequence from build_level_1_cl.tcl: `route_design -directive <its directive>
+   -tns_cleanup`; `check_timing_path` -> `post_route.dcp` or `post_route.VIOLATED.dcp`; `report_timing ... -file
+   post_route_timing.rpt`; **`write_debug_probes -no_partial_ltxfile -force ${TAG}.debug_probes.ltx`**. Use absolute
+   paths in every `-file` (Vivado does not expand `~`). (Attempt 5: the probes file was left out, so the tarball had no
+   debug_probes.ltx; the report went nowhere.)
+10. After AWS's packager (`aws_build_dcp_from_cl.py --package-only`) - or any vendor script that runs shell commands
+    without checking them - read its log for `cannot stat` and every other error, not only its exit code; it reported
+    success with the probes file missing. Then compare the tarball's members and manifest keys with an accepted one
+    (image 1's) and its checkpoint's sha256 with the manifest's `dcp_hash` before uploading.
+11. Record the exception in its own file (`split3_release_exception.json`), never by changing release_record.py's policy;
+    the routed checks (setup and hold >= 0, route check passed) are not waived.
+
+**Running a paid build**
+12. The instance's power-off is set at launch (the cap), and it is read back from the instance. A stage-by-stage time
+    estimate from earlier runs comes before asking for a budget (G1 about 6 min, synthesis and link 18-20, placement
+    about 50, physical optimisation 5-26, routing about 30, checks, packaging and fetch about 15).
+13. Watch with a watcher that ends by itself, monitors re-armed every 30 minutes, and an alarm for the last fetch (15
+    minutes before the power-off). Fetch the large tarball as soon as it exists. A state file naming an instance means a
+    live run: never launch another.
+14. The S3 bucket's name appears in nothing published: AFI descriptions, records, commits, memory.
+
 ## What AWS's kit and AMD's IP fix (read 2026-11-15)
 
 Sources: the kit 2.3.5 (c34f88e), AWS's IP repository `aws-fpga-resources` at the commit below, the IP's own simulation
