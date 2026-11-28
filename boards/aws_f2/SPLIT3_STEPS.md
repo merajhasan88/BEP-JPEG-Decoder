@@ -392,6 +392,36 @@ wait, the single reset, the enable override and the unproven replay detector.
 Budget: $0.84 left plus $1.00 approved by the owner (11-27) = about $1.84, one attempt with a 205-minute cap and no
 extension; a launch needs the owner's go.
 
+## Attempts 4 and 5 (2026-11-28): an AFI, through an owner-approved exception
+
+**Attempt 4** (proposals-AB 3c0b717, 49 min, about $0.44): G0 and G1 passed (17 port clocks, no HBM error through the
+shell's power-down); G2 stopped the build after 27 minutes with "wrong source clock on ...HBM_CORE_I/AXI_01_ACLK". Queried
+on the instance's linked checkpoint: AWS's real HBM IP drives the ACLK of all 32 physical AXI ports (HBM_SNGLBLI_INTF_AXI)
+from AXI_00_ACLK inside, and synthesis ties AXI_01..31_ACLK at its boundary to 0; every physical ACLK carried
+clk_hbm_axi at 4.000 ns. The review's new check read boundary pins that only our model of the IP drives. Fixed in
+proposals-AB ffd45de (the physical port cells where they exist, otherwise the 17 boundary pins; same report line),
+proven on that real checkpoint (GATES_LINK_PASSED; the crossing table: no crossing without a bound).
+
+**Attempt 5** (ffd45de, 174 min, about $1.54; the day's total about $1.98 of the $2.25 approved): G0, G1, G2 passed;
+after logic optimisation +0.711 ns; after placement and after physical optimisation **WNS +0.054 ns** (attempt 3:
+-0.344 / -0.148), so G4 (+0.25) stopped the build before routing. The 250 MHz HBM clock worked: about +0.4 ns. Two lessons:
+
+* the only path below +0.25 was in : AWS's wrapper reset register  ->
+  the reset of HBM port 31 (recovery, 0 logic levels, 97 % route); every clock's data paths were at +0.337 ns or more
+  (lanes; HBM AXI +0.565, controller +0.986) - like images 1/2 (+0.346/+0.374, routed +0.015/+0.055);
+* physical optimisation does not work on met timing (WNS unchanged at +0.054: only hold fixed), so a gate above 0
+  after physical optimisation is in effect a placement gate. The +0.25 rule needs the owner's review before the next build.
+
+The owner approved "route; AFI if it meets". Hand route on the build's post_phys_opt.dcp with AWS's own command
+(, build_level_1_cl.tcl's default): **routed setup +0.012 ns,
+hold +0.010 ns**, 0 unrouted nets, "The design met the timing requirement" (30 min); the route check
+(check_gates.tcl route, its first run on a routed design) GATES_ROUTE_PASSED with the HBM clock line and every crossing
+bounded. Packaged by AWS's  (recipes A1 B2 C0 H2, the defaults the normal build
+records); the fetched tarball's checkpoint matches the manifest's hash. The package lacks the  that
+image 1's had (the hand route did not write it). Exception record:  (local results
+folder, not the normal ; release_record.py's policy is unchanged). **AFI afi-0ed82b3f7e652ffe4 /
+agfi-034f5ba9be79ead90**, created 2026-11-28 21:08 (local); untested on a card.
+
 ## Free steps, in order (each must pass before the next)
 
 0. Merge development into `proposals-AB` (`SPLIT2_STEPS.md` and the README's F2 sections conflict as added on both
